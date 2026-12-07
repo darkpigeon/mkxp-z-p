@@ -1395,6 +1395,9 @@ void Graphics::transition(int duration, const char *filename, int vague) {
         p->updateAvgFPS();
     }
     delete transMap;
+    TEXFBO::fini(p->frozenScene);
+    p->frozenScene.tex = TEX::ID(0);
+    p->frozenScene.fbo = FBO::ID(0);
     p->frozen = false;
     return;
 #else

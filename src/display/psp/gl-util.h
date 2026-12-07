@@ -25,10 +25,10 @@ struct ID \
 /* Internal RAM-backed texture object sampled directly by the PSP GE */
 struct PspTexture
 {
-    uint32_t *pixels;  /* 16-byte aligned RGBA8888 (GU_PSM_8888) */
+    uint16_t *pixels;  /* 16-byte aligned RGBA4444 (GU_PSM_4444, 2 bytes/px) */
     int width;
     int height;
-    int stride;        /* pixels per row, multiple of 16 */
+    int stride;        /* pixels per row, multiple of 16 (32-byte aligned) */
     int allocHeight;   /* allocated rows (>= height + 2 guard rows) */
     bool repeat;
     bool smooth;

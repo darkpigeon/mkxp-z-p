@@ -113,6 +113,28 @@ static inline uint32_t packABGR(float r, float g, float b, float a)
     return (A << 24) | (B << 16) | (G << 8) | R;
 }
 
+static inline uint16_t abgr8888To4444(uint32_t c)
+{
+    uint32_t r = ((c      ) & 0xFFu);
+    uint32_t g = ((c >>  8) & 0xFFu);
+    uint32_t b = ((c >> 16) & 0xFFu);
+    uint32_t a = ((c >> 24) & 0xFFu);
+    r = (r * 15u + 127u) / 255u;
+    g = (g * 15u + 127u) / 255u;
+    b = (b * 15u + 127u) / 255u;
+    a = (a * 15u + 127u) / 255u;
+    return (uint16_t)((a << 12) | (b << 8) | (g << 4) | r);
+}
+
+static inline uint32_t rgba4444ToAbgr8888(uint16_t p)
+{
+    uint32_t r = (p      ) & 0xFu; r |= (r << 4);
+    uint32_t g = (p >>  4) & 0xFu; g |= (g << 4);
+    uint32_t b = (p >>  8) & 0xFu; b |= (b << 4);
+    uint32_t a = (p >> 12) & 0xFu; a |= (a << 4);
+    return (a << 24) | (b << 16) | (g << 8) | r;
+}
+
 static inline int nextPow2(int v)
 {
     int p = 8;
@@ -343,7 +365,7 @@ namespace TEX
             s_geBoundTex = nullptr;
         if (it->second->pixels)
         {
-            size_t oldBytes = (size_t)it->second->stride * (size_t)it->second->allocHeight * 4;
+            size_t oldBytes = (size_t)it->second->stride * (size_t)it->second->allocHeight * sizeof(uint16_t);
             s_texBytes = (s_texBytes >= oldBytes) ? (s_texBytes - oldBytes) : 0;
             free(it->second->pixels);
         }
@@ -383,12 +405,12 @@ namespace TEX
         }
         if (t->pixels)
         {
-            size_t oldBytes = (size_t)t->stride * (size_t)t->allocHeight * 4;
+            size_t oldBytes = (size_t)t->stride * (size_t)t->allocHeight * sizeof(uint16_t);
             s_texBytes = (s_texBytes >= oldBytes) ? (s_texBytes - oldBytes) : 0;
             free(t->pixels);
         }
-        size_t bytes = (size_t)stride * (size_t)allocH * 4;
-        t->pixels = (uint32_t *)memalign(16, bytes);
+        size_t bytes = (size_t)stride * (size_t)allocH * sizeof(uint16_t);
+        t->pixels = (uint16_t *)memalign(16, bytes);
         if (t->pixels)
         {
             memset(t->pixels, 0, bytes);
@@ -411,29 +433,35 @@ namespace TEX
         if (!t) return;
         ensureAlloc(t, width, height);
         if (t->pixels)
-            memset(t->pixels, 0, (size_t)t->stride * (size_t)t->allocHeight * 4);
+            memset(t->pixels, 0, (size_t)t->stride * (size_t)t->allocHeight * sizeof(uint16_t));
         t->dirty = true;
     }
 
-    static void copyRows(uint32_t *dst, int dstStride, const void *src, int w, int h, GLenum format)
+    static void copyRows(uint16_t *dst, int dstStride, const void *src, int w, int h, GLenum format)
     {
         if (!dst || !src || w <= 0 || h <= 0) return;
         const uint8_t *sp = (const uint8_t *)src;
         if (format == GL_RGBA)
         {
             for (int y = 0; y < h; ++y)
-                memcpy(dst + y * dstStride, sp + y * w * 4, (size_t)w * 4);
+            {
+                const uint32_t *sr = (const uint32_t *)(sp + y * w * 4);
+                uint16_t *dr = dst + y * dstStride;
+                for (int x = 0; x < w; ++x)
+                    dr[x] = abgr8888To4444(sr[x]);
+            }
         }
         else if (format == GL_BGRA)
         {
             for (int y = 0; y < h; ++y)
             {
                 const uint32_t *sr = (const uint32_t *)(sp + y * w * 4);
-                uint32_t *dr = dst + y * dstStride;
+                uint16_t *dr = dst + y * dstStride;
                 for (int x = 0; x < w; ++x)
                 {
                     uint32_t p = sr[x];
-                    dr[x] = (p & 0xFF00FF00u) | ((p & 0x00FF0000u) >> 16) | ((p & 0x000000FFu) << 16);
+                    p = (p & 0xFF00FF00u) | ((p & 0x00FF0000u) >> 16) | ((p & 0x000000FFu) << 16);
+                    dr[x] = abgr8888To4444(p);
                 }
             }
         }
@@ -442,9 +470,12 @@ namespace TEX
             for (int y = 0; y < h; ++y)
             {
                 const uint8_t *sr = sp + y * w * 3;
-                uint32_t *dr = dst + y * dstStride;
+                uint16_t *dr = dst + y * dstStride;
                 for (int x = 0; x < w; ++x)
-                    dr[x] = 0xFF000000u | ((uint32_t)sr[x*3+2] << 16) | ((uint32_t)sr[x*3+1] << 8) | sr[x*3+0];
+                {
+                    uint32_t p = 0xFF000000u | ((uint32_t)sr[x*3+2] << 16) | ((uint32_t)sr[x*3+1] << 8) | sr[x*3+0];
+                    dr[x] = abgr8888To4444(p);
+                }
             }
         }
     }
@@ -458,10 +489,10 @@ namespace TEX
         if (data)
             copyRows(t->pixels, t->stride, data, width, height, format);
         else
-            memset(t->pixels, 0, (size_t)t->stride * (size_t)t->allocHeight * 4);
+            memset(t->pixels, 0, (size_t)t->stride * (size_t)t->allocHeight * sizeof(uint16_t));
         /* Duplicate bottom row into guard row for safe bilinear filtering */
         if (height > 0)
-            memcpy(t->pixels + height * t->stride, t->pixels + (height - 1) * t->stride, (size_t)width * 4);
+            memcpy(t->pixels + height * t->stride, t->pixels + (height - 1) * t->stride, (size_t)width * sizeof(uint16_t));
         t->dirty = true;
     }
 
@@ -562,13 +593,14 @@ namespace FBO
             x1 = clampInt(s_scissorBox.x + s_scissorBox.w, 0, dst->width);
             y1 = clampInt(s_scissorBox.y + s_scissorBox.h, 0, dst->height);
         }
+        uint16_t col16 = abgr8888To4444(col);
         for (int y = y0; y < y1; ++y)
         {
-            uint32_t *row = dst->pixels + y * dst->stride;
-            if (col == 0)
-                memset(row + x0, 0, (size_t)(x1 - x0) * 4);
+            uint16_t *row = dst->pixels + y * dst->stride;
+            if (col16 == 0)
+                memset(row + x0, 0, (size_t)(x1 - x0) * sizeof(uint16_t));
             else
-                for (int x = x0; x < x1; ++x) row[x] = col;
+                for (int x = x0; x < x1; ++x) row[x] = col16;
         }
         dst->dirty = true;
     }
@@ -664,7 +696,7 @@ static inline uint32_t sampleTextureNearest(const PspTexture *t, float u, float 
 {
     int ix = clampInt((int)floorf(u), 0, t->width - 1);
     int iy = clampInt((int)floorf(v), 0, t->height - 1);
-    return t->pixels[iy * t->stride + ix];
+    return rgba4444ToAbgr8888(t->pixels[iy * t->stride + ix]);
 }
 
 static void rgb2hsv(float r, float g, float b, float &h, float &s, float &v)
@@ -746,16 +778,22 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
         case PspShaderKind::FlatColor:
         {
             uint32_t col = packABGR(pspShader.color.x, pspShader.color.y, pspShader.color.z, pspShader.color.w);
+            uint16_t col16 = abgr8888To4444(col);
             for (int y = dy0; y < dy1; ++y)
             {
-                uint32_t *row = dst->pixels + y * dst->stride;
+                uint16_t *row = dst->pixels + y * dst->stride;
                 if (!s_blendEnabled)
                 {
-                    for (int x = dx0; x < dx1; ++x) row[x] = col;
+                    for (int x = dx0; x < dx1; ++x) row[x] = col16;
                 }
                 else
                 {
-                    for (int x = dx0; x < dx1; ++x) blendPixelRMXP(row[x], col, 1.0f, false);
+                    for (int x = dx0; x < dx1; ++x)
+                    {
+                        uint32_t dp = rgba4444ToAbgr8888(row[x]);
+                        blendPixelRMXP(dp, col, 1.0f, false);
+                        row[x] = abgr8888To4444(dp);
+                    }
                 }
             }
             break;
@@ -767,7 +805,7 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
             for (int y = dy0; y < dy1; ++y)
             {
                 float ty = clamp01(((float)y + 0.5f - yMin) / dh);
-                uint32_t *row = dst->pixels + y * dst->stride;
+                uint16_t *row = dst->pixels + y * dst->stride;
                 for (int x = dx0; x < dx1; ++x)
                 {
                     float tx = clamp01(((float)x + 0.5f - xMin) / dw);
@@ -777,8 +815,16 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
                                     cBL.z + (cBR.z - cBL.z) * tx, cBL.w + (cBR.w - cBL.w) * tx);
                     uint32_t col = packABGR(top.x + (bot.x - top.x) * ty, top.y + (bot.y - top.y) * ty,
                                             top.z + (bot.z - top.z) * ty, top.w + (bot.w - top.w) * ty);
-                    if (!s_blendEnabled) row[x] = col;
-                    else blendPixelRMXP(row[x], col, 1.0f, false);
+                    if (!s_blendEnabled)
+                    {
+                        row[x] = abgr8888To4444(col);
+                    }
+                    else
+                    {
+                        uint32_t dp = rgba4444ToAbgr8888(row[x]);
+                        blendPixelRMXP(dp, col, 1.0f, false);
+                        row[x] = abgr8888To4444(dp);
+                    }
                 }
             }
             break;
@@ -800,7 +846,7 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
             {
                 float ty = ((float)y + 0.5f - yMin) / dh;
                 float sv = v0 + (v1 - v0) * ty;
-                uint32_t *drow = dst->pixels + y * dst->stride;
+                uint16_t *drow = dst->pixels + y * dst->stride;
                 for (int x = dx0; x < dx1; ++x)
                 {
                     float tx = ((float)x + 0.5f - xMin) / dw;
@@ -810,17 +856,19 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
                     {
                         int ox = clampInt(x - (int)floorf(xMin), 0, origDst->width - 1);
                         int oy = clampInt(y - (int)floorf(yMin), 0, origDst->height - 1);
-                        uint32_t base = origDst->pixels[oy * origDst->stride + ox];
+                        uint32_t base = rgba4444ToAbgr8888(origDst->pixels[oy * origDst->stride + ox]);
                         blendPixelRMXP(base, spx, op, isSub);
-                        drow[x] = base;
+                        drow[x] = abgr8888To4444(base);
                     }
                     else if (!s_blendEnabled)
                     {
-                        drow[x] = spx;
+                        drow[x] = abgr8888To4444(spx);
                     }
                     else
                     {
-                        blendPixelRMXP(drow[x], spx, op, isSub);
+                        uint32_t dp = rgba4444ToAbgr8888(drow[x]);
+                        blendPixelRMXP(dp, spx, op, isSub);
+                        drow[x] = abgr8888To4444(dp);
                     }
                 }
             }
@@ -835,7 +883,7 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
             {
                 float ty = ((float)y + 0.5f - yMin) / dh;
                 float sv = v0 + (v1 - v0) * ty;
-                uint32_t *drow = dst->pixels + y * dst->stride;
+                uint16_t *drow = dst->pixels + y * dst->stride;
                 for (int x = dx0; x < dx1; ++x)
                 {
                     float tx = ((float)x + 0.5f - xMin) / dw;
@@ -847,7 +895,8 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
                     float h, s, val;
                     rgb2hsv(r, g, b, h, s, val);
                     hsv2rgb(h + pspShader.hueAdjust, s, val, r, g, b);
-                    drow[x] = (px & 0xFF000000u) | (packABGR(r, g, b, 0.0f) & 0x00FFFFFFu);
+                    uint32_t out = (px & 0xFF000000u) | (packABGR(r, g, b, 0.0f) & 0x00FFFFFFu);
+                    drow[x] = abgr8888To4444(out);
                 }
             }
             break;
@@ -859,7 +908,7 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
             bool horiz = (pspShader.kind == PspShaderKind::BlurH);
             for (int y = dy0; y < dy1; ++y)
             {
-                uint32_t *drow = dst->pixels + y * dst->stride;
+                uint16_t *drow = dst->pixels + y * dst->stride;
                 for (int x = dx0; x < dx1; ++x)
                 {
                     int rSum = 0, gSum = 0, bSum = 0, aSum = 0;
@@ -867,14 +916,15 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
                     {
                         int sx = clampInt(x + (horiz ? k : 0), 0, src->width - 1);
                         int sy = clampInt(y + (horiz ? 0 : k), 0, src->height - 1);
-                        uint32_t p = src->pixels[sy * src->stride + sx];
+                        uint32_t p = rgba4444ToAbgr8888(src->pixels[sy * src->stride + sx]);
                         rSum += (p & 0xFF);
                         gSum += ((p >> 8) & 0xFF);
                         bSum += ((p >> 16) & 0xFF);
                         aSum += ((p >> 24) & 0xFF);
                     }
-                    drow[x] = ((uint32_t)(aSum / 3) << 24) | ((uint32_t)(bSum / 3) << 16)
-                            | ((uint32_t)(gSum / 3) << 8)  | ((uint32_t)(rSum / 3));
+                    uint32_t out = ((uint32_t)(aSum / 3) << 24) | ((uint32_t)(bSum / 3) << 16)
+                                 | ((uint32_t)(gSum / 3) << 8)  | ((uint32_t)(rSum / 3));
+                    drow[x] = abgr8888To4444(out);
                 }
             }
             break;
@@ -889,12 +939,12 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
                 {
                     float ty = ((float)y + 0.5f - yMin) / dh;
                     float sv = v0 + (v1 - v0) * ty;
-                    uint32_t *drow = dst->pixels + y * dst->stride;
+                    uint16_t *drow = dst->pixels + y * dst->stride;
                     for (int x = dx0; x < dx1; ++x)
                     {
                         float tx = ((float)x + 0.5f - xMin) / dw;
                         float su = u0 + (u1 - u0) * tx;
-                        drow[x] = sampleTextureNearest(src, su, sv);
+                        drow[x] = abgr8888To4444(sampleTextureNearest(src, su, sv));
                     }
                 }
             }
@@ -918,12 +968,16 @@ struct GeColVert
     float x, y, z;
 };
 
+static std::vector<GeTexVert> s_texBatch;
+static PspTexture *s_batchTex = nullptr;
+static int s_batchBaseX = -1, s_batchBaseY = -1, s_batchWinW = -1, s_batchWinH = -1;
+
 static void bindGeTextureWindow(PspTexture *tex, int baseX, int baseY, int winW, int winH)
 {
     bool needsFlush = false;
     if (tex->dirty)
     {
-        sceKernelDcacheWritebackRange(tex->pixels, (size_t)tex->stride * (size_t)tex->allocHeight * 4);
+        sceKernelDcacheWritebackRange(tex->pixels, (size_t)tex->stride * (size_t)tex->allocHeight * sizeof(uint16_t));
         tex->dirty = false;
         needsFlush = true;
     }
@@ -932,7 +986,7 @@ static void bindGeTextureWindow(PspTexture *tex, int baseX, int baseY, int winW,
     {
         return;
     }
-    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexMode(GU_PSM_4444, 0, 0, 0);
     sceGuTexImage(0, winW, winH, tex->stride, tex->pixels + baseY * tex->stride + baseX);
     if (needsFlush)
         sceGuTexFlush();
@@ -947,6 +1001,21 @@ static void bindGeTextureWindow(PspTexture *tex, int baseX, int baseY, int winW,
     s_geBoundBaseY = baseY;
     s_geBoundWinW = winW;
     s_geBoundWinH = winH;
+}
+
+static void flushGeTexBatch()
+{
+    if (s_texBatch.empty() || !s_batchTex)
+    {
+        s_texBatch.clear();
+        return;
+    }
+    bindGeTextureWindow(s_batchTex, s_batchBaseX, s_batchBaseY, s_batchWinW, s_batchWinH);
+    size_t n = s_texBatch.size();
+    GeTexVert *gv = (GeTexVert *)sceGuGetMemory(n * sizeof(GeTexVert));
+    memcpy(gv, s_texBatch.data(), n * sizeof(GeTexVert));
+    sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, (int)n, 0, gv);
+    s_texBatch.clear();
 }
 
 struct ScreenQuadVert
@@ -1003,30 +1072,74 @@ static void submitGeTexturedQuad(PspTexture *tex, const ScreenQuadVert q[4], int
         return;
     }
 
-    int baseX = clampInt(((int)floorf(uMin)) & ~3, 0, std::max(0, tex->width - 1));
-    int baseY = clampInt((int)floorf(vMin), 0, std::max(0, tex->height - 1));
-    int spanX = (int)ceilf(uMax) - baseX;
-    int spanY = (int)ceilf(vMax) - baseY;
-    if (spanX < 1) spanX = 1;
-    if (spanY < 1) spanY = 1;
-    int winW = nextPow2(spanX);
-    int winH = nextPow2(spanY);
+    /* Quantize into 512x512 windows so adjacent tiles/quads share one GE texture bind & batch */
+    int baseX = 0, baseY = 0, winW = 512, winH = 512;
+    if (tex->width <= 512 && uMin >= 0.0f && uMax <= 512.0f)
+    {
+        baseX = 0;
+        winW = nextPow2(tex->width);
+    }
+    else
+    {
+        int qx = std::max(0, ((int)floorf(uMin) / 512) * 512);
+        if ((int)ceilf(uMax) - qx <= 512)
+        {
+            baseX = qx;
+            winW = std::min(512, nextPow2(std::max(1, tex->width - baseX)));
+        }
+        else
+        {
+            baseX = clampInt(((int)floorf(uMin)) & ~7, 0, std::max(0, tex->width - 1));
+            winW = nextPow2(std::max(1, (int)ceilf(uMax) - baseX));
+        }
+    }
 
-    bindGeTextureWindow(tex, baseX, baseY, winW, winH);
+    if (tex->height <= 512 && vMin >= 0.0f && vMax <= 512.0f)
+    {
+        baseY = 0;
+        winH = nextPow2(tex->height);
+    }
+    else
+    {
+        int qy = std::max(0, ((int)floorf(vMin) / 512) * 512);
+        if ((int)ceilf(vMax) - qy <= 512)
+        {
+            baseY = qy;
+            winH = std::min(512, nextPow2(std::max(1, tex->height - baseY)));
+        }
+        else
+        {
+            baseY = clampInt((int)floorf(vMin), 0, std::max(0, tex->height - 1));
+            winH = nextPow2(std::max(1, (int)ceilf(vMax) - baseY));
+        }
+    }
 
-    GeTexVert *gv = (GeTexVert *)sceGuGetMemory(6 * sizeof(GeTexVert));
+    if (!s_texBatch.empty() &&
+        (s_batchTex != tex || s_batchBaseX != baseX || s_batchBaseY != baseY ||
+         s_batchWinW != winW || s_batchWinH != winH || s_texBatch.size() >= 256 * 6))
+    {
+        flushGeTexBatch();
+    }
+
+    s_batchTex = tex;
+    s_batchBaseX = baseX;
+    s_batchBaseY = baseY;
+    s_batchWinW = winW;
+    s_batchWinH = winH;
+
     static const int idx[6] = { 0, 1, 2, 2, 3, 0 };
     for (int i = 0; i < 6; ++i)
     {
         const ScreenQuadVert &sv = q[idx[i]];
-        gv[i].u = sv.u - (float)baseX;
-        gv[i].v = sv.v - (float)baseY;
-        gv[i].color = sv.col;
-        gv[i].x = sv.x;
-        gv[i].y = sv.y;
-        gv[i].z = 0.0f;
+        GeTexVert gv;
+        gv.u = sv.u - (float)baseX;
+        gv.v = sv.v - (float)baseY;
+        gv.color = sv.col;
+        gv.x = sv.x;
+        gv.y = sv.y;
+        gv.z = 0.0f;
+        s_texBatch.push_back(gv);
     }
-    sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 6, 0, gv);
 }
 
 static void transformVertexPos(float px, float py, float &outX, float &outY)
@@ -1136,6 +1249,7 @@ static void pspDrawQuadsImpl(const VertT *verts, size_t quadCount, bool hasVertC
             {
                 sceGuDisable(GU_BLEND);
                 submitGeTexturedQuad(frozen, sq);
+                flushGeTexBatch();
             }
             if (curr && curr->pixels)
             {
@@ -1144,6 +1258,7 @@ static void pspDrawQuadsImpl(const VertT *verts, size_t quadCount, bool hasVertC
                 uint32_t c = packABGR(1.0f, 1.0f, 1.0f, p);
                 for (int i = 0; i < 4; ++i) sq[i].col = c;
                 submitGeTexturedQuad(curr, sq);
+                flushGeTexBatch();
             }
         }
         applyGeBlend();
@@ -1253,15 +1368,18 @@ static void pspDrawQuadsImpl(const VertT *verts, size_t quadCount, bool hasVertC
             float addB = clamp01(std::max(0.0f, pspShader.tone.z) + pspShader.color.z * pspShader.color.w);
             if (addR > 0.05f || addG > 0.05f || addB > 0.05f)
             {
+                flushGeTexBatch();
                 sceGuEnable(GU_BLEND);
                 sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_FIX, 0, 0xFFFFFFFFu);
                 uint32_t c = packABGR(addR, addG, addB, baseAlpha);
                 for (int i = 0; i < 4; ++i) sq[i].col = c;
                 submitGeTexturedQuad(tex, sq);
+                flushGeTexBatch();
                 applyGeBlend();
             }
         }
     }
+    flushGeTexBatch();
 }
 
 void pspDrawVertexQuads(const Vertex *verts, size_t quadCount)
@@ -1301,16 +1419,21 @@ namespace GLMeta
             int copyW = std::min(dstW - (sx0 - srcX), std::min(src->w - sx0, t->width - dx0));
             if (copyW <= 0 || dx0 < 0) continue;
             const uint8_t *sp = base + sy * pitch + sx0 * bpp;
-            uint32_t *dp = t->pixels + dy * t->stride + dx0;
+            uint16_t *dp = t->pixels + dy * t->stride + dx0;
             if (format == GL_RGBA && bpp == 4)
-                memcpy(dp, sp, (size_t)copyW * 4);
+            {
+                const uint32_t *sp32 = (const uint32_t *)sp;
+                for (int x = 0; x < copyW; ++x)
+                    dp[x] = abgr8888To4444(sp32[x]);
+            }
             else if (bpp == 4)
             {
                 const uint32_t *sp32 = (const uint32_t *)sp;
                 for (int x = 0; x < copyW; ++x)
                 {
                     uint32_t p = sp32[x];
-                    dp[x] = (p & 0xFF00FF00u) | ((p & 0x00FF0000u) >> 16) | ((p & 0x000000FFu) << 16);
+                    p = (p & 0xFF00FF00u) | ((p & 0x00FF0000u) >> 16) | ((p & 0x000000FFu) << 16);
+                    dp[x] = abgr8888To4444(p);
                 }
             }
         }
@@ -1423,12 +1546,13 @@ namespace GLMeta
             {
                 int sy = srcRect.y + (y - dstRect.y);
                 if (sy < 0 || sy >= src->height) continue;
-                int sx = srcRect.x + (dx0 - dstRect.x);
-                int w = dx1 - dx0;
-                if (sx < 0) { w += sx; dx0 -= sx; sx = 0; }
+                int rowDx0 = dx0;
+                int sx = srcRect.x + (rowDx0 - dstRect.x);
+                int w = dx1 - rowDx0;
+                if (sx < 0) { w += sx; rowDx0 -= sx; sx = 0; }
                 if (sx + w > src->width) w = src->width - sx;
                 if (w > 0)
-                    memcpy(dst->pixels + y * dst->stride + dx0, src->pixels + sy * src->stride + sx, (size_t)w * 4);
+                    memcpy(dst->pixels + y * dst->stride + rowDx0, src->pixels + sy * src->stride + sx, (size_t)w * sizeof(uint16_t));
             }
         }
         else
@@ -1438,8 +1562,8 @@ namespace GLMeta
             for (int y = dy0; y < dy1; ++y)
             {
                 int sy = clampInt(srcRect.y + (int)((y - dstRect.y) * syScale), 0, src->height - 1);
-                const uint32_t *srow = src->pixels + sy * src->stride;
-                uint32_t *drow = dst->pixels + y * dst->stride;
+                const uint16_t *srow = src->pixels + sy * src->stride;
+                uint16_t *drow = dst->pixels + y * dst->stride;
                 for (int x = dx0; x < dx1; ++x)
                 {
                     int sx = clampInt(srcRect.x + (int)((x - dstRect.x) * sxScale), 0, src->width - 1);
@@ -1497,7 +1621,7 @@ static void pspReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format,
         for (int col = 0; col < w; ++col)
         {
             int sx = clampInt(x + col, 0, t->width - 1);
-            uint32_t p = t->pixels[sy * t->stride + sx];
+            uint32_t p = rgba4444ToAbgr8888(t->pixels[sy * t->stride + sx]);
             if (format == GL_BGRA)
                 p = (p & 0xFF00FF00u) | ((p & 0x00FF0000u) >> 16) | ((p & 0x000000FFu) << 16);
             dst[row * w + col] = p;

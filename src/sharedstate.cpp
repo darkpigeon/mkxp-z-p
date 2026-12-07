@@ -278,13 +278,21 @@ void SharedState::ensureTexSize(int minW, int minH, Vec2i &currentSizeOut)
 	if (minW > p->globalTexW)
 	{
 		p->globalTexDirty = true;
+#ifdef MKXPZ_PSP
+		p->globalTexW = (minW + 15) & ~15;
+#else
 		p->globalTexW = findNextPow2(minW);
+#endif
 	}
 
 	if (minH > p->globalTexH)
 	{
 		p->globalTexDirty = true;
+#ifdef MKXPZ_PSP
+		p->globalTexH = (minH + 15) & ~15;
+#else
 		p->globalTexH = findNextPow2(minH);
+#endif
 	}
 
 	currentSizeOut = Vec2i(p->globalTexW, p->globalTexH);
@@ -296,13 +304,21 @@ TEXFBO &SharedState::gpTexFBO(int minW, int minH)
 
 	if (minW > p->gpTexFBO.width)
 	{
+#ifdef MKXPZ_PSP
+		p->gpTexFBO.width = (minW + 15) & ~15;
+#else
 		p->gpTexFBO.width = findNextPow2(minW);
+#endif
 		needResize = true;
 	}
 
 	if (minH > p->gpTexFBO.height)
 	{
+#ifdef MKXPZ_PSP
+		p->gpTexFBO.height = (minH + 15) & ~15;
+#else
 		p->gpTexFBO.height = findNextPow2(minH);
+#endif
 		needResize = true;
 	}
 

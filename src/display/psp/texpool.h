@@ -11,7 +11,7 @@ struct TexPoolPrivate;
 class TexPool
 {
 public:
-    TexPool(uint32_t maxMemSize = 4 * 1024 * 1024 /* 4 MB on PSP */);
+    TexPool(uint32_t maxMemSize = 512 * 1024 /* tight cache cap on PSP to avoid fragmentation */);
     ~TexPool();
 
     TEXFBO request(int width, int height);

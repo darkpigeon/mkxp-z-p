@@ -93,6 +93,7 @@ set(MKXP_SOURCES
     "${MKXP_ROOT}/src/net/net.cpp"
     "${MKXP_ROOT}/src/system/systemImpl.cpp"
     "${MKXP_ROOT}/src/system/psp-memlog.cpp"
+    "${MKXP_ROOT}/psp/ruby/psp_encinit.c"
     "${MKXP_ROOT}/src/util/iniconfig.cpp"
 
     # Ruby MRI bindings
@@ -177,7 +178,6 @@ file(GLOB RUBY_EXT_LIBS "${RUBY_PSP_PREFIX}/lib/ruby-psp-exts/*.a")
 target_link_libraries(${PROJECT_NAME} PRIVATE
     -Wl,--whole-archive
     "${RUBY_PSP_PREFIX}/lib/extinit.a"
-    "${RUBY_PSP_PREFIX}/lib/encinit.a"
     -Wl,--no-whole-archive
     -Wl,--start-group
     "${RUBY_PSP_PREFIX}/lib/libruby-static.a"
