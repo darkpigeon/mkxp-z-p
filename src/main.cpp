@@ -51,6 +51,7 @@
 #include "gl-debug.h"
 #include "gl-fun.h"
 #include "al-util.h"
+#include "system/psp-memlog.h"
 #include <pspkernel.h>
 #include <psppower.h>
 #include <malloc.h>
@@ -223,6 +224,7 @@ int rgssThreadFun(void *userdata) {
 
 #ifdef MKXPZ_PSP
   pspLogMem("after SharedState");
+  pspMemLogSample("after_SharedState", 0, 0.0);
 #endif
 
   /* Start script execution */
@@ -367,6 +369,8 @@ int main(int argc, char *argv[]) {
       sceKernelExitGame();
       return 0;
     }
+    pspMemLogInit(conf.game.title.c_str());
+    pspMemLogSample("boot", 0, 0.0);
 #else
     if (SDL_Init(SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) < 0) {
       showInitError(std::string("Error initializing SDL: ") + SDL_GetError());
@@ -859,6 +863,7 @@ int main(int argc, char *argv[]) {
     Debug() << "Shutting down.";
 
 #ifdef MKXPZ_PSP
+    pspMemLogTerm();
     pspAudioTerm();
     pspGeTerm();
 #else

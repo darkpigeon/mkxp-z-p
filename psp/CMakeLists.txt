@@ -92,6 +92,7 @@ set(MKXP_SOURCES
     "${MKXP_ROOT}/src/net/LUrlParser.cpp"
     "${MKXP_ROOT}/src/net/net.cpp"
     "${MKXP_ROOT}/src/system/systemImpl.cpp"
+    "${MKXP_ROOT}/src/system/psp-memlog.cpp"
     "${MKXP_ROOT}/src/util/iniconfig.cpp"
 
     # Ruby MRI bindings

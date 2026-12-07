@@ -44,6 +44,9 @@
 #include "util.h"
 #include "input.h"
 #include "sprite.h"
+#ifdef MKXPZ_PSP
+#include "system/psp-memlog.h"
+#endif
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -1076,6 +1079,7 @@ private:
         fpsLimiter.delay();
         pspGeEndFrame(true);
         ++frameCount;
+        pspMemLogTick(frameCount, averageFPS());
         threadData->ethread->notifyFrame();
 #else
         fpsLimiter.delay();

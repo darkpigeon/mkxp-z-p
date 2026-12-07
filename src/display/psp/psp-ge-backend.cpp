@@ -72,6 +72,15 @@ static GLuint s_nextBoId = 1;
 static std::unordered_map<GLuint, PspTexture *> s_textures;
 static std::unordered_map<GLuint, GLuint> s_fboTargets; /* fboId -> texId */
 static std::unordered_map<GLuint, std::vector<uint8_t>> s_buffers;
+static size_t s_texBytes = 0;
+static size_t s_peakTexBytes = 0;
+
+void pspGeGetMemStats(size_t &texCount, size_t &texBytes, size_t &peakTexBytes)
+{
+    texCount = s_textures.size();
+    texBytes = s_texBytes;
+    peakTexBytes = s_peakTexBytes;
+}
 
 static TEX::ID s_boundTex(0);
 static GLuint s_boundVbo = 0;
@@ -333,7 +342,11 @@ namespace TEX
         if (s_geBoundTex == it->second)
             s_geBoundTex = nullptr;
         if (it->second->pixels)
+        {
+            size_t oldBytes = (size_t)it->second->stride * (size_t)it->second->allocHeight * 4;
+            s_texBytes = (s_texBytes >= oldBytes) ? (s_texBytes - oldBytes) : 0;
             free(it->second->pixels);
+        }
         delete it->second;
         s_textures.erase(it);
         if (s_boundTex == id)
@@ -369,11 +382,20 @@ namespace TEX
             return;
         }
         if (t->pixels)
+        {
+            size_t oldBytes = (size_t)t->stride * (size_t)t->allocHeight * 4;
+            s_texBytes = (s_texBytes >= oldBytes) ? (s_texBytes - oldBytes) : 0;
             free(t->pixels);
+        }
         size_t bytes = (size_t)stride * (size_t)allocH * 4;
         t->pixels = (uint32_t *)memalign(16, bytes);
         if (t->pixels)
+        {
             memset(t->pixels, 0, bytes);
+            s_texBytes += bytes;
+            if (s_texBytes > s_peakTexBytes)
+                s_peakTexBytes = s_texBytes;
+        }
         t->width = w;
         t->height = h;
         t->stride = stride;

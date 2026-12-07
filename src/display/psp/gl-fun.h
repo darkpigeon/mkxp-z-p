@@ -113,5 +113,6 @@ void pspGeBeginFrame();
 void pspGeEndFrame(bool waitVblank);
 void pspGeCaptureScreen(uint32_t *dstPixels, int dstW, int dstH);
 void pspGeGetLetterbox(float &scaleX, float &scaleY, float &offX, float &offY);
+void pspGeGetMemStats(size_t &texCount, size_t &texBytes, size_t &peakTexBytes);
 
 #endif /* GLFUN_H */

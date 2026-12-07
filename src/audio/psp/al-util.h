@@ -45,6 +45,7 @@ typedef void         ALvoid;
 void pspAudioInit();
 void pspAudioTerm();
 void pspAudioPause(bool paused);
+void pspAudioGetMemStats(size_t &bufCount, size_t &bufBytes);
 
 namespace AL
 {

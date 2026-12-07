@@ -195,6 +195,21 @@ void pspAudioPause(bool paused)
     s_audioPaused = paused;
 }
 
+void pspAudioGetMemStats(size_t &bufCount, size_t &bufBytes)
+{
+    bufCount = 0;
+    bufBytes = 0;
+    if (!s_mixMutex) return;
+    SDL_LockMutex(s_mixMutex);
+    bufCount = s_buffers.size();
+    for (const auto &kv : s_buffers)
+    {
+        if (kv.second)
+            bufBytes += kv.second->pcm.size() * sizeof(int16_t);
+    }
+    SDL_UnlockMutex(s_mixMutex);
+}
+
 /* ---- AL::Buffer ------------------------------------------------------- */
 namespace AL
 {
