@@ -1,0 +1,93 @@
+name: Build PSP EBOOT
+
+on:
+  push:
+    branches: ['psp']
+    paths-ignore: ['*.md']
+  pull_request:
+    branches: ['psp', 'dev']
+    paths-ignore: ['*.md']
+  workflow_dispatch:
+
+jobs:
+  build-psp:
+    name: Build mkxp-z PSP (EBOOT.PBP)
+    runs-on: ubuntu-latest
+    env:
+      PSPDEV: /home/runner/pspdev
+      WORK: /home/runner/psp-work
+      RUBY_PSP_PREFIX: /home/runner/psp-work/ruby-3.1-psp-install
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkgconf python3 \
+            autoconf automake bison flex gperf ruby \
+            libreadline-dev libarchive-tools curl ca-certificates
+
+      - name: Install pspdev toolchain
+        run: |
+          mkdir -p "$HOME"
+          curl -fL "https://github.com/pspdev/pspdev/releases/latest/download/pspdev-ubuntu-latest-x86_64.tar.gz" \
+            -o "$HOME/pspdev.tar.gz"
+          tar -xzf "$HOME/pspdev.tar.gz" -C "$HOME"
+          rm -f "$HOME/pspdev.tar.gz"
+          "$PSPDEV/bin/psp-gcc" --version
+          "$PSPDEV/bin/psp-g++" --version
+
+      - name: Cache PSP Ruby 3.1.3 static build
+        id: cache-ruby
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.RUBY_PSP_PREFIX }}
+          key: psp-ruby-3.1.3-v1-${{ hashFiles('psp/ruby/build-ruby-psp.sh', 'psp/ruby/patch-ruby-psp.py', 'psp/ruby/psp_ruby_compat.c', 'psp/ruby/coroutine/**', 'psp/ruby/include/**') }}
+
+      - name: Build Ruby 3.1.3 static libraries for PSP
+        if: steps.cache-ruby.outputs.cache-hit != 'true'
+        run: |
+          REPO="$GITHUB_WORKSPACE" bash psp/ruby/build-ruby-psp.sh
+
+      - name: Build mkxp-z PSP EBOOT.PBP
+        run: |
+          REPO="$GITHUB_WORKSPACE" bash psp/build-wsl.sh --clean
+          "$PSPDEV/bin/psp-size" "$WORK/build-mkxpz-psp/mkxpz_psp"
+          ls -lh psp/out/EBOOT.PBP
+
+      - name: Package EBOOT and PPSSPP test demo
+        run: |
+          mkdir -p psp-release psp-demo
+          cp psp/out/EBOOT.PBP psp-release/EBOOT.PBP
+          cat > psp-release/mkxp.json <<'EOF'
+          {
+            "rgssVersion": 0,
+            "smoothScaling": 1,
+            "fixedAspectRatio": true,
+            "enableHires": false,
+            "enableSettings": false,
+            "enableReset": true,
+            "SESourceCount": 6,
+            "BGMTrackCount": 1
+          }
+          EOF
+
+          ruby psp/test-project/make-test-game.rb psp-demo
+          cp psp/out/EBOOT.PBP psp-demo/EBOOT.PBP
+
+      - name: Upload EBOOT.PBP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mkxp-z-psp-eboot
+          path: psp-release/
+          if-no-files-found: error
+
+      - name: Upload PPSSPP boot test project artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mkxp-z-psp-demo
+          path: psp-demo/
+          if-no-files-found: error
