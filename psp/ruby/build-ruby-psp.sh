@@ -122,6 +122,10 @@ rm -rf ext/bigdecimal exts.mk ext/configure-ext.mk
 
 make -j"$(nproc)" CCDLFLAGS="" PKG_CONFIG=pkg-config
 make install-local CCDLFLAGS="" PKG_CONFIG=pkg-config
+# Copy arch-specific headers (e.g. mipsel-psp/ruby/config.h) skipped by install-local
+if [ -d .ext/include ]; then
+  cp -rf .ext/include/* "$PREFIX/include/ruby-3.1.0/"
+fi
 # Archive extinit.o, encinit.o, enc libs, and all static ext .a files for clean linking
 mkdir -p "$PREFIX/lib/ruby-psp-exts"
 rm -f "$PREFIX/lib/ruby-psp-exts/"*.a
