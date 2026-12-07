@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/vertex.h"
+#else
 /*
 ** vertex.h
 **
@@ -67,3 +70,5 @@ struct VertexTraits
 };
 
 #endif // VERTEX_H
+
+#endif /* MKXPZ_PSP */

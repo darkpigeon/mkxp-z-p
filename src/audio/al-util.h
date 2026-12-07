@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "psp/al-util.h"
+#else
 /*
 ** al-util.h
 **
@@ -283,3 +286,5 @@ inline ALenum chooseALFormat(int sampleSize, int channelCount)
 #define STREAM_BUF_SIZE 32768
 
 #endif // ALUTIL_H
+
+#endif /* MKXPZ_PSP */

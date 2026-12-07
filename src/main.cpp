@@ -25,12 +25,16 @@
 
 #include "icon.png.xxd"
 
+#ifndef MKXPZ_PSP
 #include <alc.h>
 #include <alext.h>
+#endif
 
 #include <SDL.h>
 #include <SDL_image.h>
+#ifndef MKXPZ_PSP
 #include <SDL_sound.h>
+#endif
 #include <SDL_ttf.h>
 
 #include <cassert>
@@ -43,8 +47,52 @@
 #include "eventthread.h"
 #include "util/debugwriter.h"
 #include "util/exception.h"
+#ifdef MKXPZ_PSP
+#include "gl-debug.h"
+#include "gl-fun.h"
+#include "al-util.h"
+#include <pspkernel.h>
+#include <psppower.h>
+#include <malloc.h>
+
+static void pspLogMem(const char *tag) {
+  struct mallinfo mi = mallinfo();
+  size_t kfree = sceKernelTotalFreeMemSize();
+  char buf[192];
+  snprintf(buf, sizeof(buf), "MEM[%s] heap_used=%u KB heap_free=%u KB kernel_free=%u KB",
+           tag, (unsigned)(mi.uordblks / 1024), (unsigned)(mi.fordblks / 1024),
+           (unsigned)(kfree / 1024));
+  Debug() << buf;
+}
+
+PSP_MODULE_INFO("mkxpz_psp", PSP_MODULE_USER, 1, 0);
+PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
+PSP_HEAP_SIZE_KB(-1);
+PSP_HEAP_THRESHOLD_SIZE_KB(4096);
+
+volatile int g_pspExitRequested = 0;
+
+static int pspExitCallback(int, int, void *) {
+  g_pspExitRequested = 1;
+  return 0;
+}
+
+static int pspCallbackThread(SceSize, void *) {
+  int cbid = sceKernelCreateCallback("Exit Callback", pspExitCallback, NULL);
+  sceKernelRegisterExitCallback(cbid);
+  sceKernelSleepThreadCB();
+  return 0;
+}
+
+static void pspSetupCallbacks() {
+  int thid = sceKernelCreateThread("exit_cb", pspCallbackThread, 0x11, 0xFA0, 0, 0);
+  if (thid >= 0)
+    sceKernelStartThread(thid, 0, 0);
+}
+#else
 #include "display/gl/gl-debug.h"
 #include "display/gl/gl-fun.h"
+#endif
 
 #include "filesystem/filesystem.h"
 
@@ -74,7 +122,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "TouchBar.h"
 #endif
 
-#if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(_WIN32)
+#if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(_WIN32) && !defined(MKXPZ_PSP)
 #  define MKXPZ_CHECK_FOR_WAYLAND_SUPPORT
 #endif
 
@@ -138,6 +186,7 @@ int rgssThreadFun(void *userdata) {
 #endif
 
   /* Setup AL context */
+#ifndef MKXPZ_PSP
   static const ALCint attrs[] = {
     /* HRTF is explicitly disabled here because it results in poor-quality audio
      * when enabled (see https://github.com/mkxp-z/mkxp-z/issues/341). By
@@ -159,15 +208,22 @@ int rgssThreadFun(void *userdata) {
   }
 
   alcMakeContextCurrent(alcCtx);
+#endif
 
   try {
     SharedState::initInstance(threadData);
   } catch (const Exception &exc) {
     rgssThreadError(threadData, exc.msg);
+#ifndef MKXPZ_PSP
     alcDestroyContext(alcCtx);
+#endif
 
     return 0;
   }
+
+#ifdef MKXPZ_PSP
+  pspLogMem("after SharedState");
+#endif
 
   /* Start script execution */
   scriptBinding->execute();
@@ -177,7 +233,9 @@ int rgssThreadFun(void *userdata) {
 
   SharedState::finiInstance();
 
+#ifndef MKXPZ_PSP
   alcDestroyContext(alcCtx);
+#endif
 
   return 0;
 }
@@ -200,7 +258,9 @@ static void rgssThreadError(RGSSThreadData *rtData, const std::string &msg) {
 
 static void showInitError(const std::string &msg) {
   Debug() << msg;
+#ifndef MKXPZ_PSP
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "mkxp-z", msg.c_str(), 0);
+#endif
 }
 
 static void setupWindowIcon(const Config &conf, SDL_Window *win) {
@@ -241,6 +301,13 @@ static SDL_Window *initVideo(const Config &conf) {
 }
 
 int main(int argc, char *argv[]) {
+#ifdef MKXPZ_PSP
+    pspSetupCallbacks();
+    scePowerSetClockFrequency(333, 333, 166);
+    SDL_SetMainReady();
+    Debug() << "mkxp-z PSP starting...";
+    pspLogMem("boot");
+#endif
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
     SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");
 
@@ -294,10 +361,18 @@ int main(int argc, char *argv[]) {
 #endif
 
     /* initialize SDL first */
+#ifdef MKXPZ_PSP
+    if (SDL_Init(SDL_INIT_TIMER | SDL_INIT_EVENTS) < 0) {
+      showInitError(std::string("Error initializing SDL: ") + SDL_GetError());
+      sceKernelExitGame();
+      return 0;
+    }
+#else
     if (SDL_Init(SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) < 0) {
       showInitError(std::string("Error initializing SDL: ") + SDL_GetError());
       return 0;
     }
+#endif
 
     SDL_Window *win = nullptr;
 
@@ -544,10 +619,12 @@ int main(int argc, char *argv[]) {
     }
 #endif // MKXPZ_HAVE_ANGLE
 
+#ifndef MKXPZ_PSP
     if (win == nullptr && (win = initVideo(conf)) == nullptr) {
       showInitError(std::string("Error creating window: ") + SDL_GetError());
       return 0;
     }
+#endif
 
     if (!EventThread::allocUserEvents()) {
       showInitError("Error allocating SDL user events");
@@ -592,6 +669,7 @@ int main(int argc, char *argv[]) {
       return 0;
     }
 
+#ifndef MKXPZ_PSP
     if (Sound_Init() == 0) {
       showInitError(std::string("Error initializing SDL_sound: ") +
                     Sound_GetError());
@@ -605,6 +683,7 @@ int main(int argc, char *argv[]) {
 
       return 0;
     }
+#endif
 #if defined(__WIN32__)
     WSAData wsadata = {0};
     if (WSAStartup(0x101, &wsadata) || wsadata.wVersion != 0x101) {
@@ -656,6 +735,15 @@ int main(int argc, char *argv[]) {
     (void)setupWindowIcon;
 #endif
 
+#ifdef MKXPZ_PSP
+    pspAudioInit();
+    ALCdevice *alcDev = nullptr;
+
+    SDL_DisplayMode mode = {};
+    mode.w = 480;
+    mode.h = 272;
+    mode.refresh_rate = 60;
+#else
     ALCdevice *alcDev = alcOpenDevice(0);
 
     if (!alcDev) {
@@ -673,6 +761,7 @@ int main(int argc, char *argv[]) {
 
     SDL_DisplayMode mode;
     SDL_GetDisplayMode(0, 0, &mode);
+#endif
 
     /* Can't sync to display refresh rate if its value is unknown */
     if (!mode.refresh_rate)
@@ -689,12 +778,17 @@ int main(int argc, char *argv[]) {
     RGSSThreadData rtData(&eventThread, argv[0], win, alcDev, mode.refresh_rate,
                           mkxp_sys::getScalingFactor(), conf, glCtx);
 
+#ifdef MKXPZ_PSP
+    rtData.windowSizeMsg.post(Vec2i(480, 272));
+    rtData.drawableSizeMsg.post(Vec2i(480, 272));
+#else
     int winW, winH, drwW, drwH;
     SDL_GetWindowSize(win, &winW, &winH);
     rtData.windowSizeMsg.post(Vec2i(winW, winH));
     
     SDL_GL_GetDrawableSize(win, &drwW, &drwH);
     rtData.drawableSizeMsg.post(Vec2i(drwW, drwH));
+#endif
 
     /* Load and post key bindings */
     rtData.bindingUpdateMsg.post(loadBindings(conf));
@@ -705,7 +799,14 @@ int main(int argc, char *argv[]) {
 #endif
 
     /* Start RGSS thread */
+#ifdef MKXPZ_PSP
+    SDL_Thread *rgssThread = SDL_CreateThreadWithStackSize(rgssThreadFun, "rgss", 512 * 1024, &rtData);
+    if (!rgssThread) {
+      Debug() << "Failed to create RGSS thread:" << SDL_GetError();
+    }
+#else
     SDL_Thread *rgssThread = SDL_CreateThread(rgssThreadFun, "rgss", &rtData);
+#endif
 
     /* Start event processing */
     eventThread.process(rtData);
@@ -729,28 +830,41 @@ int main(int argc, char *argv[]) {
      * otherwise abandon hope and just end the process as is. */
     if (rtData.rqTermAck)
       SDL_WaitThread(rgssThread, 0);
-    else
+    else {
+      Debug() << "The RGSS script seems to be stuck. Force quitting.";
+#ifndef MKXPZ_PSP
       SDL_ShowSimpleMessageBox(
           SDL_MESSAGEBOX_ERROR, conf.game.title.c_str(),
           std::string("The RGSS script seems to be stuck. "+conf.game.title+" will now force quit.").c_str(),
           win);
+#endif
+    }
 
     if (!rtData.rgssErrorMsg.empty()) {
       Debug() << rtData.rgssErrorMsg;
+#ifndef MKXPZ_PSP
       SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, conf.game.title.c_str(),
                                rtData.rgssErrorMsg.c_str(), win);
+#endif
     }
 
+#ifndef MKXPZ_PSP
     if (rtData.glContext)
       SDL_GL_DeleteContext(rtData.glContext);
+#endif
 
     /* Clean up any remainin events */
     eventThread.cleanup();
 
     Debug() << "Shutting down.";
 
+#ifdef MKXPZ_PSP
+    pspAudioTerm();
+    pspGeTerm();
+#else
     alcCloseDevice(alcDev);
     SDL_DestroyWindow(win);
+#endif
 
 #if defined(__WIN32__)
     if (wsadata.wVersion)
@@ -760,16 +874,29 @@ int main(int argc, char *argv[]) {
 #ifdef MKXPZ_STEAM
     STEAMSHIM_deinit();
 #endif
+#ifndef MKXPZ_PSP
     Sound_Quit();
+#endif
     TTF_Quit();
     IMG_Quit();
     SDL_Quit();
 
+#ifdef MKXPZ_PSP
+    sceKernelExitGame();
+#endif
     return 0;
 }
 
 static SDL_GLContext initGL(SDL_Window *win, Config &conf,
                             RGSSThreadData *threadData) {
+#ifdef MKXPZ_PSP
+  (void)win;
+  (void)conf;
+  (void)threadData;
+  initGLFunctions();
+  printGLInfo();
+  return (SDL_GLContext)1;
+#else
   SDL_GLContext glCtx{};
 
   /* Setup GL context. Must be done in main thread since macOS 10.15 */
@@ -808,4 +935,5 @@ static SDL_GLContext initGL(SDL_Window *win, Config &conf,
 
   // GLDebugLogger dLogger;
   return glCtx;
+#endif
 }

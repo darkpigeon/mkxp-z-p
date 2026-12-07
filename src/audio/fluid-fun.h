@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "psp/fluid-fun.h"
+#else
 #ifndef FLUIDFUN_H
 #define FLUIDFUN_H
 
@@ -71,3 +74,5 @@ extern FluidFunctions fluid;
 void initFluidFunctions();
 
 #endif // FLUIDFUN_H
+
+#endif /* MKXPZ_PSP */

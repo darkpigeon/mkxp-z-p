@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/quad.h"
+#else
 /*
 ** quad.h
 **
@@ -143,3 +146,5 @@ struct Quad
 };
 
 #endif // QUAD_H
+
+#endif /* MKXPZ_PSP */

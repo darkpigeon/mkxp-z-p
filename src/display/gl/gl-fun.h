@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/gl-fun.h"
+#else
 /*
 ** gl-fun.h
 **
@@ -222,3 +225,5 @@ extern GLFunctions gl;
 void initGLFunctions();
 
 #endif // GLFUN_H
+
+#endif /* MKXPZ_PSP */

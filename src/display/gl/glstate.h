@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/glstate.h"
+#else
 /*
 ** glstate.h
 **
@@ -136,3 +139,5 @@ public:
 };
 
 #endif // GLSTATE_H
+
+#endif /* MKXPZ_PSP */

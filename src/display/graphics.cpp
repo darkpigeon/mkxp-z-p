@@ -56,7 +56,9 @@
 #include "steamshim_child.h"
 #endif
 
+#ifndef MKXPZ_NO_THEORA
 #include <theoraplay.h>
+#endif
 
 #include <algorithm>
 #include <errno.h>
@@ -73,6 +75,7 @@
 
 #define DEF_FRAMERATE (rgssVer == 1 ? 40 : 60)
 
+#ifndef MKXPZ_NO_THEORA
 #define DEF_MAX_VIDEO_FRAMES 30
 #define VIDEO_DELAY 10
 #define MOVIE_AUDIO_BUFFER_SIZE 2048
@@ -463,6 +466,7 @@ struct MovieOpenHandler : FileSystem::OpenHandler
         return true;
     }
 };
+#endif /* !MKXPZ_NO_THEORA */
 
 struct PingPong {
     TEXFBO rt[2];
@@ -471,6 +475,7 @@ struct PingPong {
     
     PingPong(int screenW, int screenH)
     : srcInd(0), dstInd(1), screenW(screenW), screenH(screenH) {
+#ifndef MKXPZ_PSP
         for (int i = 0; i < 2; ++i) {
             TEXFBO::init(rt[i]);
             TEXFBO::allocEmpty(rt[i], screenW, screenH);
@@ -478,11 +483,14 @@ struct PingPong {
             gl.ClearColor(0, 0, 0, 1);
             FBO::clear();
         }
+#endif
     }
     
     ~PingPong() {
+#ifndef MKXPZ_PSP
         for (int i = 0; i < 2; ++i)
             TEXFBO::fini(rt[i]);
+#endif
     }
     
     TEXFBO &backBuffer() { return rt[srcInd]; }
@@ -494,19 +502,32 @@ struct PingPong {
         screenW = width;
         screenH = height;
         
+#ifndef MKXPZ_PSP
         for (int i = 0; i < 2; ++i)
             TEXFBO::allocEmpty(rt[i], width, height);
+#endif
     }
     
-    void startRender() { bind(); }
+    void startRender() {
+#ifdef MKXPZ_PSP
+        pspGeSetGameSize(screenW, screenH);
+        pspGeBeginFrame();
+        FBO::bind(FBO::ID(0));
+#else
+        bind();
+#endif
+    }
     
     void swapRender() {
+#ifndef MKXPZ_PSP
         std::swap(srcInd, dstInd);
         
         bind();
+#endif
     }
     
     void clearBuffers() {
+#ifndef MKXPZ_PSP
         glState.clearColor.pushSet(Vec4(0, 0, 0, 1));
         
         for (int i = 0; i < 2; ++i) {
@@ -515,10 +536,17 @@ struct PingPong {
         }
         
         glState.clearColor.pop();
+#endif
     }
     
 private:
-    void bind() { FBO::bind(rt[dstInd].fbo); }
+    void bind() {
+#ifdef MKXPZ_PSP
+        FBO::bind(FBO::ID(0));
+#else
+        FBO::bind(rt[dstInd].fbo);
+#endif
+    }
 };
 
 class ScreenScene : public Scene {
@@ -563,6 +591,7 @@ public:
         const bool colorEffect = c.w > 0;
         const bool flashEffect = f.w > 0;
         
+#ifndef MKXPZ_PSP
         if (toneGrayEffect) {
             pp.swapRender();
             
@@ -594,6 +623,9 @@ public:
             screenQuad.draw();
             glState.blend.pop();
         }
+#else
+        (void)viewpRect; (void)screenRect; (void)toneGrayEffect;
+#endif
         
         if (!toneRGBEffect && !colorEffect && !flashEffect)
             return;
@@ -871,7 +903,11 @@ struct GraphicsPrivate {
     scSize(scRes),
     winSize(rtData->config.defScreenW, rtData->config.defScreenH),
     screen(scRes.x, scRes.y), threadData(rtData),
+#ifdef MKXPZ_PSP
+    glCtx(nullptr), multithreadedMode(true),
+#else
     glCtx(SDL_GL_GetCurrentContext()), multithreadedMode(true),
+#endif
     frameRate(DEF_FRAMERATE), frameCount(0), brightness(255),
     fpsLimiter(frameRate), useFrameSkip(rtData->config.frameSkip), frozen(false),
     last_update(0), last_avg_update(0), backingScaleFactor(1), integerScaleFactor(0, 0),
@@ -889,9 +925,11 @@ struct GraphicsPrivate {
         recalculateScreenSize(rtData->config.fixedAspectRatio);
         updateScreenResoRatio(rtData);
         
+#ifndef MKXPZ_PSP
         TEXFBO::init(frozenScene);
         TEXFBO::allocEmpty(frozenScene, scRes.x, scRes.y);
         TEXFBO::linkFBO(frozenScene);
+#endif
         
         FloatRect screenRect(0, 0, scRes.x, scRes.y);
         screenQuad.setTexPosRect(screenRect, screenRect);
@@ -1031,6 +1069,15 @@ struct GraphicsPrivate {
     
 private:
     template <typename... Args> void swapGLBufferImpl(const Vec2i &screenSize, TEXFBO &source, int scaleIsSpecial, Args... args) {
+#ifdef MKXPZ_PSP
+        (void)screenSize;
+        (void)source;
+        (void)scaleIsSpecial;
+        fpsLimiter.delay();
+        pspGeEndFrame(true);
+        ++frameCount;
+        threadData->ethread->notifyFrame();
+#else
         fpsLimiter.delay();
 
         GLMeta::blitBeginScreen(screenSize, scaleIsSpecial);
@@ -1051,6 +1098,7 @@ private:
 
         ++frameCount;
         threadData->ethread->notifyFrame();
+#endif
     }
 
 public:
@@ -1073,12 +1121,26 @@ public:
     void compositeToBufferScaled(TEXFBO &buffer, int destWidth, int destHeight) {
         screen.composite();
         
+#ifdef MKXPZ_PSP
+        if (buffer.tex.gl == 0) {
+            TEXFBO::init(buffer);
+            TEXFBO::allocEmpty(buffer, destWidth, destHeight);
+            TEXFBO::linkFBO(buffer);
+        } else if (buffer.width != destWidth || buffer.height != destHeight) {
+            TEXFBO::allocEmpty(buffer, destWidth, destHeight);
+        }
+        std::vector<uint32_t> pixels((size_t)destWidth * (size_t)destHeight);
+        pspGeCaptureScreen(pixels.data(), destWidth, destHeight);
+        TEX::bind(buffer.tex);
+        TEX::uploadImage(destWidth, destHeight, pixels.data(), GL_RGBA);
+#else
         int scaleIsSpecial = GLMeta::blitScaleIsSpecial(buffer, false, IntRect(0, 0, destWidth, destHeight), screen.getPP().frontBuffer(), IntRect(0, 0, scRes.x, scRes.y));
 
         GLMeta::blitBegin(buffer, false, scaleIsSpecial);
         GLMeta::blitSource(screen.getPP().frontBuffer(), scaleIsSpecial);
         GLMeta::blitRectangle(IntRect(0, 0, scRes.x, scRes.y), IntRect(0, 0, destWidth, destHeight));
         GLMeta::blitEnd();
+#endif
     }
     
     void metaBlitBufferFlippedScaled(int scaleIsSpecial) {
@@ -1152,9 +1214,13 @@ public:
         /* Releasing the GL context before sleeping and making it
          * current again on wakeup seems to avoid the context loss
          * when the app moves into the background on Android */
+#ifndef MKXPZ_PSP
         SDL_GL_MakeCurrent(threadData->window, 0);
+#endif
         threadData->syncPoint.waitMainSync();
+#ifndef MKXPZ_PSP
         SDL_GL_MakeCurrent(threadData->window, glCtx);
+#endif
         
         fpsLimiter.resetFrameAdjust();
     }
@@ -1174,7 +1240,9 @@ public:
         if (!(force || multithreadedMode)) return;
         
         SDL_LockMutex(glResourceLock);
+#ifndef MKXPZ_PSP
         SDL_GL_MakeCurrent(threadData->window, threadData->glContext);
+#endif
     }
     
     void releaseLock(bool force = false) {
@@ -1283,6 +1351,49 @@ void Graphics::transition(int duration, const char *filename, int vague) {
     
     setBrightness(255);
     
+#ifdef MKXPZ_PSP
+    for (int i = 0; i < duration; ++i) {
+        if (p->threadData->rqTerm) {
+            delete transMap;
+            p->shutdown();
+            return;
+        }
+        if (p->threadData->rqReset) {
+            delete transMap;
+            scriptBinding->reset();
+            return;
+        }
+        p->checkSyncLock();
+        const float prog = (float)(i + 1) / (float)std::max(1, duration);
+        p->screen.composite();
+        if (p->frozenScene.tex.gl != 0 && prog < 1.0f) {
+            static const float identMat[16] = {
+                1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
+            };
+            AlphaSpriteShader &shader = shState->shaders().alphaSprite;
+            shader.bind();
+            shader.applyViewportProj();
+            shader.setTexSize(p->scRes);
+            shader.setTranslation(Vec2i(0, 0));
+            shader.setSpriteMat(identMat);
+            shader.setAlpha(1.0f - prog);
+            TEX::bind(p->frozenScene.tex);
+            glState.blend.pushSet(true);
+            glState.blendMode.pushSet(BlendNormal);
+            p->screenQuad.draw();
+            glState.blendMode.pop();
+            glState.blend.pop();
+        }
+        p->fpsLimiter.delay();
+        pspGeEndFrame(true);
+        ++p->frameCount;
+        p->threadData->ethread->notifyFrame();
+        p->updateAvgFPS();
+    }
+    delete transMap;
+    p->frozen = false;
+    return;
+#else
     /* Capture new scene */
     p->screen.composite();
     
@@ -1378,6 +1489,7 @@ void Graphics::transition(int duration, const char *filename, int vague) {
     delete transMap;
     
     p->frozen = false;
+#endif
 }
 
 void Graphics::frameReset() {p->fpsLimiter.resetFrameAdjust();}
@@ -1451,6 +1563,13 @@ void Graphics::fadein(int duration) {
 }
 
 Bitmap *Graphics::snapToBitmap() {
+#ifdef MKXPZ_PSP
+    TEXFBO tmp;
+    p->compositeToBuffer(tmp);
+    Bitmap *bmp = new Bitmap(tmp);
+    TEXFBO::fini(tmp);
+    return bmp;
+#else
     p->screen.composite();
 
     if (shState->config().enableHires) {
@@ -1464,6 +1583,7 @@ Bitmap *Graphics::snapToBitmap() {
     }
 
     return new Bitmap(p->screen.getPP().frontBuffer());
+#endif
 }
 
 int Graphics::width() const { return p->scResLores.x; }
@@ -1487,15 +1607,23 @@ int Graphics::displayContentHeight() const {
 }
 
 int Graphics::displayWidth() const {
+#ifdef MKXPZ_PSP
+    return 480;
+#else
     SDL_DisplayMode dm{};
     SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(shState->sdlWindow()), &dm);
     return dm.w / p->backingScaleFactor;
+#endif
 }
 
 int Graphics::displayHeight() const {
+#ifdef MKXPZ_PSP
+    return 272;
+#else
     SDL_DisplayMode dm{};
     SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(shState->sdlWindow()), &dm);
     return dm.h / p->backingScaleFactor;
+#endif
 }
 
 void Graphics::resizeScreen(int width, int height) {
@@ -1523,7 +1651,12 @@ void Graphics::resizeScreen(int width, int height) {
     if (p->integerScaleActive)
         p->rebuildIntegerScaleBuffer();
     
+#ifdef MKXPZ_PSP
+    if (p->frozenScene.tex.gl != 0)
+        TEXFBO::allocEmpty(p->frozenScene, width, height);
+#else
     TEXFBO::allocEmpty(p->frozenScene, width, height);
+#endif
     
     FloatRect screenRect(0, 0, width, height);
     p->screenQuad.setTexPosRect(screenRect, screenRect);
@@ -1552,6 +1685,12 @@ bool Graphics::updateMovieInput(Movie *movie) {
 }
 
 void Graphics::playMovie(const char *filename, int volume_, bool skippable) {
+#ifdef MKXPZ_NO_THEORA
+    (void)volume_;
+    (void)skippable;
+    Debug() << "Graphics::playMovie not supported on PSP:" << (filename ? filename : "");
+    return;
+#else
     if (shState->config().enableHires) {
         Debug() << "BUG: High-res Graphics playMovie not implemented";
     }
@@ -1584,6 +1723,7 @@ void Graphics::playMovie(const char *filename, int volume_, bool skippable) {
     }
     
     delete movie;
+#endif
 }
 
 void Graphics::screenshot(const char *filename) {
@@ -1750,6 +1890,16 @@ void Graphics::repaintWait(const AtomicFlag &exitCond, bool checkReset) {
     if (exitCond)
         return;
     
+#ifdef MKXPZ_PSP
+    while (!exitCond) {
+        shState->checkShutdown();
+        if (checkReset)
+            shState->checkReset();
+        SDL_Delay(16);
+        p->threadData->ethread->notifyFrame();
+    }
+    return;
+#else
     /* Repaint the screen with the last good frame we drew */
     TEXFBO &lastFrame = p->screen.getPP().frontBuffer();
 
@@ -1773,6 +1923,7 @@ void Graphics::repaintWait(const AtomicFlag &exitCond, bool checkReset) {
     }
     
     GLMeta::blitEnd();
+#endif
 }
 
 void Graphics::lock(bool force) {

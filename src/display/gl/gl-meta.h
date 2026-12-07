@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/gl-meta.h"
+#else
 /*
 ** gl-meta.h
 **
@@ -78,3 +81,5 @@ void blitEnd();
 }
 
 #endif // GLMETA_H
+
+#endif /* MKXPZ_PSP */

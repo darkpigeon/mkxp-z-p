@@ -110,6 +110,10 @@ static const CtrlBindingData defaultCtrlBindings[] =
 	{ SDL_CONTROLLER_BUTTON_Y, Input::X  },
 	{ SDL_CONTROLLER_BUTTON_LEFTSTICK, Input::Y  },
 	{ SDL_CONTROLLER_BUTTON_RIGHTSTICK, Input::Z },
+#ifdef MKXPZ_PSP
+	{ SDL_CONTROLLER_BUTTON_START, Input::Y  },
+	{ SDL_CONTROLLER_BUTTON_BACK, Input::Z   },
+#endif
 	{ SDL_CONTROLLER_BUTTON_LEFTSHOULDER, Input::L  },
 	{ SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, Input::R  },
     

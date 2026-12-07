@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/shader.h"
+#else
 /*
 ** shader.h
 **
@@ -483,3 +486,5 @@ struct ShaderSet
 };
 
 #endif // SHADER_H
+
+#endif /* MKXPZ_PSP */

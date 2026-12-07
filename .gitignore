@@ -76,3 +76,11 @@ DerivedData/
 
 ## Gcc Patch
 /*.gcno
+
+# PSP port
+/build-psp*
+/psp/out
+*.PBP
+*.prx
+*.elf
+PARAM.SFO

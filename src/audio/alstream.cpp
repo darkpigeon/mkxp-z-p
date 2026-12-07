@@ -214,6 +214,7 @@ struct ALStreamOpenHandler : FileSystem::OpenHandler
 				return true;
 			}
 
+#if HAVE_FLUID
 			if (!strcmp(sig, "MThd"))
 			{
 				shState->midiState().initIfNeeded(shState->config());
@@ -224,6 +225,7 @@ struct ALStreamOpenHandler : FileSystem::OpenHandler
 					return true;
 				}
 			}
+#endif
 
 			source = createSDLSource(ops, ext, STREAM_BUF_SIZE, looped);
 		}

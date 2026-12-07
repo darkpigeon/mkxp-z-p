@@ -13,12 +13,18 @@
 
 #include "util/encoding.h"
 #include <iconv.h>
+#ifndef MKXPZ_NO_UCHARDET
 #include <uchardet.h>
+#endif
 #include <errno.h>
 
 namespace Encoding {
 
 static std::string getCharset(std::string &str) {
+#ifdef MKXPZ_NO_UCHARDET
+    (void)str;
+    return std::string("UTF-8");
+#else
     uchardet_t ud = uchardet_new();
     uchardet_handle_data(ud, str.c_str(), str.length());
     uchardet_data_end(ud);
@@ -29,6 +35,7 @@ static std::string getCharset(std::string &str) {
     if (ret.empty())
         throw Exception(Exception::MKXPError, "Could not detect string encoding", str.c_str());
     return ret;
+#endif
 }
 
 static std::string convertString(std::string &str, const char *charset) {

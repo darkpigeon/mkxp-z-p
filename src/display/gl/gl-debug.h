@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/gl-debug.h"
+#else
 /*
 ** gl-debug.h
 **
@@ -49,3 +52,5 @@ private:
 
 
 #endif // DEBUGLOGGER_H
+
+#endif /* MKXPZ_PSP */

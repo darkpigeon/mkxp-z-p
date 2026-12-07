@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/global-ibo.h"
+#else
 /*
 ** global-ibo.h
 **
@@ -73,3 +76,5 @@ struct GlobalIBO
 };
 
 #endif // GLOBALIBO_H
+
+#endif /* MKXPZ_PSP */

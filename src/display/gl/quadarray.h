@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/quadarray.h"
+#else
 /*
 ** quadarray.h
 **
@@ -125,3 +128,5 @@ typedef QuadArray<Vertex> ColorQuadArray;
 typedef QuadArray<SVertex> SimpleQuadArray;
 
 #endif // QUADARRAY_H
+
+#endif /* MKXPZ_PSP */

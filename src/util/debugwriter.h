@@ -63,6 +63,9 @@ public:
 	{
 #ifdef __ANDROID__
 		__android_log_write(ANDROID_LOG_DEBUG, "mkxp", buf.str().c_str());
+#elif defined(__PSP__)
+		printf("[mkxpz] %s\n", buf.str().c_str());
+		fflush(stdout);
 #else
 		std::cerr << buf.str() << std::endl;
 #endif

@@ -49,6 +49,10 @@ extern "C" {
 #if RAPI_FULL >= 190
 #include <ruby/encoding.h>
 #endif
+
+#ifdef MKXPZ_PSP
+void Init_ext(void);
+#endif
 }
 
 #ifdef __WIN32__
@@ -1193,6 +1197,9 @@ static void mriBindingExecute() {
     
     RUBY_INIT_STACK;
     ruby_init();
+#ifdef MKXPZ_PSP
+    Init_ext();
+#endif
     
     std::vector<const char*> rubyArgsC{"mkxp-z"};
     rubyArgsC.push_back("-e ");

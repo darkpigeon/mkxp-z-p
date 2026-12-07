@@ -7,10 +7,12 @@
 
 #include <stdio.h>
 
+#ifndef MKXPZ_NO_HTTP
 #if defined(MKXPZ_SSL)
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 #endif
 #include "httplib.h"
+#endif
 
 #include "util/exception.h"
 
@@ -113,6 +115,9 @@ StringMap &HTTPRequest::headers() {
 }
 
 HTTPResponse HTTPRequest::get() {
+#ifdef MKXPZ_NO_HTTP
+    throw Exception(Exception::MKXPError, "HTTP requests are not supported on PSP");
+#else
     HTTPResponse ret;
     auto target = readURL(destination.c_str());
     
@@ -153,9 +158,14 @@ HTTPResponse HTTPRequest::get() {
     
     delete client;
     return ret;
+#endif
 }
 
 HTTPResponse HTTPRequest::post(StringMap &postData) {
+#ifdef MKXPZ_NO_HTTP
+    (void)postData;
+    throw Exception(Exception::MKXPError, "HTTP requests are not supported on PSP");
+#else
     HTTPResponse ret;
     auto target = readURL(destination.c_str());
     
@@ -199,9 +209,14 @@ HTTPResponse HTTPRequest::post(StringMap &postData) {
     }
     delete client;
     return ret;
+#endif
 }
 
 HTTPResponse HTTPRequest::post(const char *body, const char *content_type) {
+#ifdef MKXPZ_NO_HTTP
+    (void)body; (void)content_type;
+    throw Exception(Exception::MKXPError, "HTTP requests are not supported on PSP");
+#else
     HTTPResponse ret;
     auto target = readURL(destination.c_str());
     
@@ -241,4 +256,5 @@ HTTPResponse HTTPRequest::post(const char *body, const char *content_type) {
     }
     delete client;
     return ret;
+#endif
 }

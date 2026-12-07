@@ -29,12 +29,18 @@
 namespace json = json5pp;
 
 std::string prefPath(const char *org, const char *app) {
+#ifdef MKXPZ_PSP
+    (void)org;
+    (void)app;
+    return std::string(".");
+#else
     char *path = SDL_GetPrefPath(org, app);
     if (!path)
         return std::string("");
     std::string ret(path);
     SDL_free(path);
     return ret;
+#endif
 }
 
 void fillStringVec(json::value &item, std::vector<std::string> &vector) {
@@ -134,7 +140,11 @@ void Config::read(int argc, char *argv[]) {
         {"winResizable", true},
         {"fullscreen", false},
         {"fixedAspectRatio", true},
+#ifdef MKXPZ_PSP
+        {"smoothScaling", 1},
+#else
         {"smoothScaling", 0},
+#endif
         {"smoothScalingDown", 0},
         {"bitmapSmoothScaling", 0},
         {"bitmapSmoothScalingDown", 0},
@@ -168,7 +178,11 @@ void Config::read(int argc, char *argv[]) {
         {"gameFolder", ""},
         {"anyAltToggleFS", false},
         {"enableReset", true},
+#ifdef MKXPZ_PSP
+        {"enableSettings", false},
+#else
         {"enableSettings", true},
+#endif
         {"allowSymlinks", true},
         {"dataPathOrg", ""},
         {"dataPathApp", ""},

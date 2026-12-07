@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/texpool.h"
+#else
 /*
 ** texpool.h
 **
@@ -42,3 +45,5 @@ private:
 };
 
 #endif // TEXPOOL_H
+
+#endif /* MKXPZ_PSP */

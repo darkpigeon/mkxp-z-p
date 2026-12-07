@@ -4,6 +4,9 @@
 #include <SDL_atomic.h>
 #include <SDL_thread.h>
 #include <SDL_rwops.h>
+#ifdef __PSP__
+#include <SDL_timer.h>
+#endif
 
 #include <string>
 #include <iostream>
@@ -28,7 +31,11 @@ struct AtomicFlag
     
     void wait()
     {
-        while (SDL_AtomicGet(&atom)) {}
+        while (SDL_AtomicGet(&atom)) {
+#ifdef __PSP__
+            SDL_Delay(1);
+#endif
+        }
     }
     
     void reset()

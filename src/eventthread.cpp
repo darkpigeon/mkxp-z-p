@@ -28,17 +28,22 @@
 #include <SDL_touch.h>
 #include <SDL_rect.h>
 
+#ifndef MKXPZ_PSP
 #include <al.h>
 #include <alc.h>
 #include <alext.h>
+#else
+#include <pspctrl.h>
+extern volatile int g_pspExitRequested;
+#endif
 #include <cmath>
 
 #include "sharedstate.h"
 #include "graphics.h"
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(MKXPZ_PSP)
 #include "settingsmenu.h"
-#else
+#elif defined(__APPLE__)
 #include "system/system.h"
 #include "filesystem/filesystem.h"
 #include "TouchBar.h"
@@ -55,6 +60,7 @@
 
 #include <string.h>
 
+#ifndef MKXPZ_PSP
 typedef void (ALC_APIENTRY *LPALCDEVICEPAUSESOFT) (ALCdevice *device);
 typedef void (ALC_APIENTRY *LPALCDEVICERESUMESOFT) (ALCdevice *device);
 
@@ -83,6 +89,9 @@ initALCFunctions(ALCdevice *alcDev)
 }
 
 #define HAVE_ALC_DEVICE_PAUSE alc.DevicePause
+#else
+static void initALCFunctions(ALCdevice *) {}
+#endif
 
 uint8_t EventThread::keyStates[];
 EventThread::ControllerState EventThread::controllerState;
@@ -152,6 +161,101 @@ void EventThread::cursorTimer()
 
 void EventThread::process(RGSSThreadData &rtData)
 {
+#ifdef MKXPZ_PSP
+    sceCtrlSetSamplingCycle(0);
+    sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
+
+    if (rtData.config.displayFPS || rtData.config.printFPS)
+        fps.sendUpdates.set();
+
+    bool resetting = false;
+    bool terminate = false;
+    SDL_Event event;
+
+    while (!terminate && !g_pspExitRequested)
+    {
+        SceCtrlData pad;
+        if (sceCtrlPeekBufferPositive(&pad, 1) > 0)
+        {
+            unsigned int b = pad.Buttons;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_A]             = (b & PSP_CTRL_CROSS) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_B]             = (b & PSP_CTRL_CIRCLE) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_X]             = (b & PSP_CTRL_SQUARE) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_Y]             = (b & PSP_CTRL_TRIANGLE) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_LEFTSHOULDER]  = (b & PSP_CTRL_LTRIGGER) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_RIGHTSHOULDER] = (b & PSP_CTRL_RTRIGGER) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_START]         = (b & PSP_CTRL_START) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_BACK]          = (b & PSP_CTRL_SELECT) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_DPAD_UP]       = (b & PSP_CTRL_UP) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_DPAD_DOWN]     = (b & PSP_CTRL_DOWN) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_DPAD_LEFT]     = (b & PSP_CTRL_LEFT) != 0;
+            controllerState.buttons[SDL_CONTROLLER_BUTTON_DPAD_RIGHT]    = (b & PSP_CTRL_RIGHT) != 0;
+
+            int lx = ((int)pad.Lx - 128) * 256;
+            int ly = ((int)pad.Ly - 128) * 256;
+            if (lx > -5000 && lx < 5000) lx = 0;
+            if (ly > -5000 && ly < 5000) ly = 0;
+            controllerState.axes[SDL_CONTROLLER_AXIS_LEFTX] = lx;
+            controllerState.axes[SDL_CONTROLLER_AXIS_LEFTY] = ly;
+
+            /* L + R + SELECT + START triggers soft reset (F12 equivalent) */
+            const unsigned int resetMask = PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT | PSP_CTRL_START;
+            bool resetHeld = ((b & resetMask) == resetMask);
+            if (resetHeld && !resetting && rtData.config.enableReset)
+            {
+                resetting = true;
+                rtData.rqResetFinish.clear();
+                rtData.rqReset.set();
+            }
+            else if (!resetHeld && resetting)
+            {
+                resetting = false;
+                rtData.rqResetFinish.set();
+            }
+        }
+
+        while (SDL_PollEvent(&event))
+        {
+            if (event.type == SDL_QUIT)
+            {
+                terminate = true;
+                Debug() << "EventThread termination requested";
+                break;
+            }
+            switch (event.type - usrIdStart)
+            {
+                case REQUEST_WINRESIZE:
+                case REQUEST_WINREPOSITION:
+                case REQUEST_WINCENTER:
+                    rtData.rqWindowAdjust.clear();
+                    break;
+                case REQUEST_WINRENAME:
+                    if (event.user.data1)
+                        rtData.config.windowTitle = (const char *)event.user.data1;
+                    break;
+                case REQUEST_MESSAGEBOX:
+                    if (event.user.data1)
+                    {
+                        Debug() << "[MessageBox]" << (const char *)event.user.data1;
+                        free(event.user.data1);
+                    }
+                    msgBoxDone.set();
+                    break;
+                case UPDATE_FPS:
+                    if (rtData.config.printFPS)
+                        Debug() << "FPS:" << event.user.code;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        SDL_Delay(10);
+    }
+
+    rtData.syncPoint.resumeThreads();
+    return;
+#else
     SDL_Event event;
     SDL_Window *win = rtData.window;
     UnidirMessage<Vec2i> &windowSizeMsg = rtData.windowSizeMsg;
@@ -616,6 +720,7 @@ void EventThread::process(RGSSThreadData &rtData)
 #ifndef __APPLE__
     delete sMenu;
 #endif
+#endif /* MKXPZ_PSP */
 }
 
 int EventThread::eventFilter(void *data, SDL_Event *event)
@@ -627,8 +732,12 @@ int EventThread::eventFilter(void *data, SDL_Event *event)
         case SDL_APP_WILLENTERBACKGROUND :
             Debug() << "SDL_APP_WILLENTERBACKGROUND";
             
+#ifdef MKXPZ_PSP
+            pspAudioPause(true);
+#else
             if (HAVE_ALC_DEVICE_PAUSE)
                 alc.DevicePause(rtData.alcDev);
+#endif
             
             rtData.syncPoint.haltThreads();
             
@@ -645,8 +754,12 @@ int EventThread::eventFilter(void *data, SDL_Event *event)
         case SDL_APP_DIDENTERFOREGROUND :
             Debug() << "SDL_APP_DIDENTERFOREGROUND";
             
+#ifdef MKXPZ_PSP
+            pspAudioPause(false);
+#else
             if (HAVE_ALC_DEVICE_PAUSE)
                 alc.DeviceResume(rtData.alcDev);
+#endif
             
             rtData.syncPoint.resumeThreads();
             
@@ -820,7 +933,11 @@ bool EventThread::getShowCursor() const
 
 bool EventThread::getControllerConnected() const
 {
+#ifdef MKXPZ_PSP
+    return true;
+#else
     return ctrl != 0;
+#endif
 }
 
 SDL_GameController *EventThread::controller() const

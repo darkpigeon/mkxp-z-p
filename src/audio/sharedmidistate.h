@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "psp/sharedmidistate.h"
+#else
 /*
 ** sharedmidistate.h
 **
@@ -147,3 +150,5 @@ private:
 };
 
 #endif // SHAREDMIDISTATE_H
+
+#endif /* MKXPZ_PSP */

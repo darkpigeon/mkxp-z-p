@@ -19,6 +19,9 @@
 #include <string>
 
 std::string systemImpl::getSystemLanguage() {
+#ifdef __PSP__
+    return std::string("en_US");
+#else
     static char buf[50] = {0};
 #if defined(__WIN32__)
     wchar_t wbuf[50] = {0};
@@ -41,6 +44,7 @@ std::string systemImpl::getSystemLanguage() {
         }
     }
     return std::string(buf);
+#endif
 }
 
 std::string systemImpl::getUserName() {
@@ -49,11 +53,13 @@ std::string systemImpl::getUserName() {
     // The Ruby binding gets the username from the environment loaded
     // with Ruby instead, should fix getting it from WinAPI at some point
     return std::string("unused");
+#elif defined(__PSP__)
+    return std::string("psp");
 #else
-    char ret[30];
+    char ret[30] = {0};
     char *username = getenv("USER");
     if (username)
-        strncpy(ret, username, sizeof(ret));
+        strncpy(ret, username, sizeof(ret) - 1);
     return std::string(ret);
 #endif
     

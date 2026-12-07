@@ -1,3 +1,6 @@
+#ifdef MKXPZ_PSP
+#include "../psp/gl-util.h"
+#else
 /*
 ** gl-util.h
 **
@@ -263,3 +266,5 @@ struct TEXFBO
 };
 
 #endif // GLUTIL_H
+
+#endif /* MKXPZ_PSP */

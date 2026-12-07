@@ -28,9 +28,15 @@
 #include "util.h"
 #include "debugwriter.h"
 
+#ifndef MKXPZ_PSP
 #include <SDL_sound.h>
-
 #define SE_CACHE_MEM (10*1024*1024) // 10 MB
+#else
+#include <vector>
+#define SE_CACHE_MEM (2*1024*1024) // 2 MB on PSP
+bool pspDecodeWholeAudio(SDL_RWops &ops, const char *extension,
+                         std::vector<uint8_t> &outData, ALenum &outFormat, int &outRate);
+#endif
 
 struct SoundBuffer
 {
@@ -194,6 +200,21 @@ struct SoundOpenHandler : FileSystem::OpenHandler
 
 	bool tryRead(SDL_RWops &ops, const char *ext)
 	{
+#ifdef MKXPZ_PSP
+		std::vector<uint8_t> pcm;
+		ALenum alFormat = 0;
+		int rate = 44100;
+		bool ok = pspDecodeWholeAudio(ops, ext, pcm, alFormat, rate);
+		SDL_RWclose(&ops);
+		if (!ok || pcm.empty())
+			return false;
+
+		buffer = new SoundBuffer;
+		buffer->bytes = (uint32_t)pcm.size();
+		AL::Buffer::uploadData(buffer->alBuffer, alFormat, pcm.data(),
+		                       buffer->bytes, rate);
+		return true;
+#else
 		Sound_Sample *sample = Sound_NewSample(&ops, ext, 0, STREAM_BUF_SIZE);
 
 		if (!sample)
@@ -219,6 +240,7 @@ struct SoundOpenHandler : FileSystem::OpenHandler
 		Sound_FreeSample(sample);
 
 		return true;
+#endif
 	}
 };
 
@@ -245,8 +267,12 @@ SoundBuffer *SoundEmitter::allocateBuffer(const std::string &filename)
 		if (!buffer)
 		{
 			char buf[512];
+#ifdef MKXPZ_PSP
+			snprintf(buf, sizeof(buf), "Unable to decode sound: %s", filename.c_str());
+#else
 			snprintf(buf, sizeof(buf), "Unable to decode sound: %s: %s",
 			         filename.c_str(), Sound_GetError());
+#endif
 			Debug() << buf;
 
 			return 0;
