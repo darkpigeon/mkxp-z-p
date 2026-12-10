@@ -236,7 +236,13 @@ void EventThread::process(RGSSThreadData &rtData)
                 case REQUEST_MESSAGEBOX:
                     if (event.user.data1)
                     {
-                        Debug() << "[MessageBox]" << (const char *)event.user.data1;
+                        const char *msg = (const char *)event.user.data1;
+                        Debug() << "[MessageBox]" << msg;
+                        if (FILE *ef = fopen("psp_error.log", "ab"))
+                        {
+                            fprintf(ef, "%s\n---\n", msg);
+                            fclose(ef);
+                        }
                         free(event.user.data1);
                     }
                     msgBoxDone.set();

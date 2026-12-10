@@ -63,6 +63,8 @@ static IntRect s_viewport(0, 0, 640, 480);
 static GLenum s_blendEq = GL_FUNC_ADD;
 static GLenum s_blendSrc = GL_SRC_ALPHA;
 static GLenum s_blendDst = GL_ONE_MINUS_SRC_ALPHA;
+static GLenum s_blendSrcA = GL_ONE;
+static GLenum s_blendDstA = GL_ONE_MINUS_SRC_ALPHA;
 
 /* ---- Object tables ---------------------------------------------------- */
 static GLuint s_nextTexId = 1;
@@ -833,11 +835,16 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
         case PspShaderKind::KglSubtract:
         case PspShaderKind::Simple:
         case PspShaderKind::SimpleAlpha:
+        case PspShaderKind::Plane:
         {
             if (!src || !src->pixels) break;
             bool isSub = (pspShader.kind == PspShaderKind::KglSubtract);
             bool isBlt = (pspShader.kind == PspShaderKind::Blt || isSub);
-            float op = isBlt ? pspShader.opacity : 1.0f;
+            bool isPlane = (pspShader.kind == PspShaderKind::Plane);
+            float op = isBlt ? pspShader.opacity : (isPlane ? pspShader.opacity : 1.0f);
+            bool hasTone = isPlane && (fabsf(pspShader.tone.x) > 1e-4f || fabsf(pspShader.tone.y) > 1e-4f ||
+                                       fabsf(pspShader.tone.z) > 1e-4f || fabsf(pspShader.tone.w) > 1e-4f);
+            bool keepDestAlpha = (s_blendSrcA == GL_ZERO && s_blendDstA == GL_ONE);
             float u0 = v[0].texPos.x, u1 = v[2].texPos.x;
             float v0 = v[0].texPos.y, v1 = v[2].texPos.y;
             PspTexture *origDst = isBlt ? TEX::get(pspShader.bltDestTex) : nullptr;
@@ -852,6 +859,24 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
                     float tx = ((float)x + 0.5f - xMin) / dw;
                     float su = u0 + (u1 - u0) * tx;
                     uint32_t spx = sampleTextureNearest(src, su, sv);
+                    if (isPlane)
+                    {
+                        float r = (spx & 0xFF) * (1.0f / 255.0f);
+                        float g = ((spx >> 8) & 0xFF) * (1.0f / 255.0f);
+                        float b = ((spx >> 16) & 0xFF) * (1.0f / 255.0f);
+                        float a = ((spx >> 24) & 0xFF) * (1.0f / 255.0f);
+                        if (hasTone)
+                        {
+                            float gray = r * 0.299f + g * 0.587f + b * 0.114f;
+                            float gw = clamp01(pspShader.tone.w);
+                            r = r + (gray - r) * gw + pspShader.tone.x;
+                            g = g + (gray - g) * gw + pspShader.tone.y;
+                            b = b + (gray - b) * gw + pspShader.tone.z;
+                        }
+                        if (!s_blendEnabled)
+                            a *= op;
+                        spx = packABGR(r, g, b, a);
+                    }
                     if (isBlt && origDst && origDst->pixels)
                     {
                         int ox = clampInt(x - (int)floorf(xMin), 0, origDst->width - 1);
@@ -863,6 +888,21 @@ static void cpuDrawQuadsToFbo(PspTexture *dst, const Vertex *verts, size_t quadC
                     else if (!s_blendEnabled)
                     {
                         drow[x] = abgr8888To4444(spx);
+                    }
+                    else if (keepDestAlpha)
+                    {
+                        uint32_t dp = rgba4444ToAbgr8888(drow[x]);
+                        float sa = (((spx >> 24) & 0xFF) * (1.0f / 255.0f)) * op;
+                        float sr = (spx & 0xFF) * (1.0f / 255.0f);
+                        float sg = ((spx >> 8) & 0xFF) * (1.0f / 255.0f);
+                        float sb = ((spx >> 16) & 0xFF) * (1.0f / 255.0f);
+                        float dr = (dp & 0xFF) * (1.0f / 255.0f);
+                        float dg = ((dp >> 8) & 0xFF) * (1.0f / 255.0f);
+                        float db = ((dp >> 16) & 0xFF) * (1.0f / 255.0f);
+                        float da = ((dp >> 24) & 0xFF) * (1.0f / 255.0f);
+                        float inv = 1.0f - sa;
+                        uint32_t out = packABGR(sr * sa + dr * inv, sg * sa + dg * inv, sb * sa + db * inv, da);
+                        drow[x] = abgr8888To4444(out);
                     }
                     else
                     {
@@ -1650,11 +1690,13 @@ static void pspViewport(GLint x, GLint y, GLsizei w, GLsizei h)
 static void pspBlendFunc(GLenum s, GLenum d)
 {
     s_blendSrc = s; s_blendDst = d;
+    s_blendSrcA = s; s_blendDstA = d;
     applyGeBlend();
 }
-static void pspBlendFuncSeparate(GLenum sRGB, GLenum dRGB, GLenum, GLenum)
+static void pspBlendFuncSeparate(GLenum sRGB, GLenum dRGB, GLenum sA, GLenum dA)
 {
     s_blendSrc = sRGB; s_blendDst = dRGB;
+    s_blendSrcA = sA; s_blendDstA = dA;
     applyGeBlend();
 }
 static void pspBlendEquation(GLenum mode)

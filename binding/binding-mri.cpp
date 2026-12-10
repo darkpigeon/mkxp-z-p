@@ -59,6 +59,10 @@ void Init_ext(void);
 #include "binding-mri-win32.h"
 #endif
 
+#ifdef MKXPZ_PSP
+#include "psp-win32api.h"
+#endif
+
 #include <assert.h>
 #include <string>
 #include <zlib.h>
@@ -190,6 +194,8 @@ static void mriBindingInit() {
     
 #ifdef MKXPZ_MINIFFI
     MiniFFIBindingInit();
+#elif defined(MKXPZ_PSP)
+    rb_eval_string(psp_win32api_rb);
 #endif
     
 #ifdef MKXPZ_STEAM
